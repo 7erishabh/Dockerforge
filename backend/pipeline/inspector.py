@@ -136,6 +136,13 @@ def _detect_language(file_tree: list[str]) -> str:
         if marker in names:
             return language
 
+    # No build/server manifest found. If the repo ships HTML files, it's a
+    # plain static site (HTML/CSS/JS) that should be served as-is by nginx,
+    # NOT built with Node/npm.
+    has_html = any(p.lower().endswith(".html") for p in file_tree)
+    if has_html:
+        return "Static HTML/CSS/JS"
+
     # Fallback: detect by most common file extension
     from collections import Counter
     ext_counts: Counter[str] = Counter()

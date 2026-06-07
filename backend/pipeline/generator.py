@@ -32,15 +32,38 @@ Critical rules:
 - For Python projects with pyproject.toml: you MUST "COPY . ." BEFORE running "pip install ." because pip needs ALL project files (README, LICENSE, source code, etc.) to build the wheel. Do NOT try to copy only pyproject.toml first — it will fail. If requirements.txt exists, you may COPY it first and run "pip install -r requirements.txt" for layer caching, then COPY the rest.
 - For Node.js projects:
   * Use node:18-alpine or node:20-alpine as base image (NEVER use old versions like node:15 or node:12).
-  * Copy package*.json first, run "npm install --production" (not plain npm install) to skip devDependencies and reduce image size.
-  * Then COPY the rest of the source code.
-  * START COMMAND: Look at the "scripts" section of the SPECIFIC package.json you are containerizing. If a "start" script exists, use CMD ["npm", "start"]. If there is NO "start" script, do NOT run "npm start" — it will fail with "Missing script: start". Instead run the entry file directly with CMD ["node", "<entryfile>"], where <entryfile> is the package.json "main" field (e.g. server.js) or the obvious server file present in that folder (server.js, index.js, app.js). NEVER use a dev-only script that relies on nodemon for the container start command — run "node" directly.
+  * FRONTEND SPA (React/Vue/Svelte/Vite/Create-React-App — the package.json has a "build" script AND depends on vite/react-scripts/@vue/cli/etc., and there is NO server file like server.js that calls app.listen):
+    - This is a STATIC site after building. Do NOT run a dev server (`vite preview`, `vite`, `npm start`, `react-scripts start`) as the container command — those bind to localhost and/or the wrong port and won't be reachable.
+    - Use a MULTI-STAGE build:
+        FROM node:20-alpine AS build
+        WORKDIR /app
+        COPY package*.json ./
+        RUN npm install            # full install — build tools live in devDependencies, NEVER use --production here
+        COPY . .
+        RUN npm run build          # outputs to dist/ (Vite) or build/ (CRA)
+        FROM nginx:alpine
+        COPY --from=build /app/dist /usr/share/nginx/html   # use build/ for Create-React-App
+        EXPOSE 80
+      (nginx's default config serves index.html, so no CMD is needed. Pick dist vs build by reading the tool: Vite→dist, react-scripts→build.)
+    - NEVER use "npm install --production" for a project that has a build step — the build tool is a devDependency and the build will fail with "vite: not found".
+  * BACKEND / SERVER (Express/Fastify/etc. with a server file that calls app.listen, no build step):
+    - Copy package*.json first, run "npm install --production" to skip devDependencies and reduce image size, then COPY the rest of the source code.
+  * START COMMAND (for backend/server projects): Look at the "scripts" section of the SPECIFIC package.json you are containerizing. If a "start" script exists, use CMD ["npm", "start"]. If there is NO "start" script, do NOT run "npm start" — it will fail with "Missing script: start". Instead run the entry file directly with CMD ["node", "<entryfile>"], where <entryfile> is the package.json "main" field (e.g. server.js) or the obvious server file present in that folder (server.js, index.js, app.js). NEVER use a dev-only script that relies on nodemon for the container start command — run "node" directly.
   * ONLY run npm scripts that are explicitly listed in the "scripts" section of package.json. Do NOT guess or invent script names like "client-install" or "build:client".
   * EXPOSE the correct port by reading it from the source code or config. Common patterns: process.env.PORT, app.listen(5000), const PORT = 8080. If the package.json or source mentions a specific port, use that. Default to 5000 for Express apps.
 - MONOREPOS (repos containing multiple sub-projects such as backend/, server/, api/, frontend/, client/, admin/, web/):
   * Containerize ONLY the backend/server service (the folder whose package.json depends on express/fastify/koa/nest or whose entry file calls app.listen). Do NOT install or run the frontend/client/admin apps.
   * The docker build context is the repo ROOT. To build the backend, set WORKDIR /app then COPY only that subfolder, e.g. "COPY backend/package*.json ./", "RUN npm install --production", "COPY backend/ ./". Pick the start command from THAT subfolder's package.json using the START COMMAND rule above.
 - For Python web apps (Flask, Django, FastAPI): EXPOSE the correct port (Flask=5000, Django=8000, FastAPI=8000).
+- STATIC SITES (plain HTML/CSS/JS with an index.html and NO package.json / build tool — detected language "Static HTML/CSS/JS"):
+  * Do NOT use Node, npm, or any build step — there is nothing to build.
+  * Serve the files with nginx. Use exactly this shape:
+      FROM nginx:alpine
+      COPY . /usr/share/nginx/html
+      EXPOSE 80
+    (nginx's default config already serves index.html, so no CMD is needed.)
+  * If the site's index.html is inside a subfolder (e.g. public/ or src/), COPY that subfolder instead: "COPY public/ /usr/share/nginx/html".
+  * Never add `RUN npm ...` or a CMD that runs node for a static site.
 - The Dockerfile must build and start successfully. If the project is a library (no server/app entrypoint), use CMD ["python", "-c", "import <package>; print('<package> loaded successfully')"] or CMD ["node", "-e", "console.log('module loaded')"] to prove it installs correctly.
 - Prefer official slim/alpine base images.
 - Keep the Dockerfile minimal — only: FROM, WORKDIR, COPY, RUN npm/pip install, EXPOSE, CMD. No unnecessary steps.
@@ -278,7 +301,23 @@ async def generate_dockerfile(
             lines = lines[:-1]
         content = "\n".join(lines).strip()
 
+    content = _sanitize_dockerfile(content)
     return content
+
+
+def _sanitize_dockerfile(content: str) -> str:
+    """Deterministically repair the most common single-Dockerfile mistakes.
+
+    A project that runs `npm run build` needs its build tool (vite, react-scripts,
+    etc.), which lives in devDependencies. Installing with `--production` /
+    `--omit=dev` strips it and the build dies with `vite: not found`. If both
+    appear, drop the production flag so the full install runs.
+    """
+    if "npm run build" in content and re.search(r"npm (ci|install).*(--production|--omit[= ]dev)", content):
+        content = re.sub(r"\s--production\b", "", content)
+        content = re.sub(r"\s--omit[= ]dev\b", "", content)
+    return content
+
 
 
 # ===========================================================================
@@ -594,5 +633,33 @@ def _sanitize_stack(files: dict[str, str], scan_result: dict) -> dict[str, str]:
             else:
                 new_lines.append(line)
         files[path] = "\n".join(new_lines)
+
+    # Guarantee every generated nginx.conf serves the SPA correctly. The model
+    # sometimes omits the `root` directive, which makes nginx fall back to its
+    # compiled-in path (no index.html) and 500 with a "rewrite cycle" error.
+    for path, content in list(files.items()):
+        if path.rsplit("/", 1)[-1] != "nginx.conf":
+            continue
+        # A server-level `root` must appear BEFORE the first `location` block —
+        # a `root` that only lives inside (e.g.) the /50x.html block doesn't make
+        # the SPA served, and nginx 500s with a "rewrite cycle".
+        before_location = re.split(r"\blocation\b", content, maxsplit=1)[0]
+        has_server_root = re.search(r"^\s*root\s+\S+;", before_location, re.MULTILINE)
+        has_listen = re.search(r"^\s*listen\s+", content, re.MULTILINE)
+        if has_server_root and has_listen and "try_files" in content:
+            continue  # looks complete
+        # Replace with a known-good minimal SPA config.
+        files[path] = (
+            "server {\n"
+            "    listen 80;\n"
+            "    root /usr/share/nginx/html;\n"
+            "    index index.html;\n"
+            "    location / {\n"
+            "        try_files $uri $uri/ /index.html;\n"
+            "    }\n"
+            "    error_page 500 502 503 504 /50x.html;\n"
+            "    location = /50x.html { root /usr/share/nginx/html; }\n"
+            "}\n"
+        )
 
     return files

@@ -28,22 +28,22 @@ DockerForge is an AI-powered containerization tool. Give it any public GitHub re
 ## 🧱 Tech Stack
 
 ### Frontend
-- **React 19** + **Vite** (dev server, HMR, build)
-- **axios** — REST calls
+- **React 19** + **Vite 8** (dev server, HMR, build)
+- **axios** — REST calls (`VITE_API_BASE` configurable backend URL)
 - **EventSource** — SSE live log/stage streaming
 - **react-syntax-highlighter** (Prism) — Dockerfile / compose / nginx viewer
 - Plain CSS design system (design tokens, dark theme)
 
 ### Backend
 - **Python 3.11**
-- **FastAPI** — REST API
-- **sse-starlette** (`EventSourceResponse`) — server-sent events
-- **httpx** (async) — Groq LLM calls
-- **GitPython** — repo cloning
-- **pydantic** — request/response schemas & in-memory build store
-- **PyYAML** — compose-file parsing & sanitization
-- **python-dotenv** — env config
-- **asyncio** — concurrency; Docker CLI driven via `asyncio.to_thread`
+- **FastAPI** `0.115` — REST API
+- **uvicorn[standard]** `0.30` — ASGI server (bundles PyYAML, used for compose parsing/sanitization)
+- **starlette** `0.46` + **sse-starlette** `2.1` (`EventSourceResponse`) — server-sent events
+- **httpx** `0.27` (async) — Groq LLM calls
+- **GitPython** `3.1` — repo cloning
+- **pydantic** `2.9` — request/response schemas & in-memory build store
+- **python-dotenv** `1.0` — env config
+- **aiofiles** `24.1` · **asyncio** — async I/O; Docker CLI driven via `asyncio.to_thread`
 
 ### LLM
 - **Groq** — OpenAI-compatible chat completions
