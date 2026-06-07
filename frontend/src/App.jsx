@@ -23,6 +23,11 @@ const STATUS_TONE = {
   IDLE: "idle",
 };
 
+// Backend base URL. Empty by default → same-origin relative calls (local dev
+// uses Vite's proxy; the nginx image proxies /api). On a split deploy (e.g.
+// frontend on Render static site), set VITE_API_BASE to the backend's URL.
+const API_BASE = (import.meta.env.VITE_API_BASE || "").replace(/\/$/, "");
+
 function App() {
   const [buildId, setBuildId] = useState("");
   const [logs, setLogs] = useState([]);
@@ -55,7 +60,7 @@ function App() {
 
   const fetchResult = async (currentBuildId) => {
     try {
-      const response = await axios.get(`/api/builds/${currentBuildId}/result`);
+      const response = await axios.get(`${API_BASE}/api/builds/${currentBuildId}/result`);
       setBuildResult(response.data);
 
       if (response.data?.stages?.length) {
@@ -83,7 +88,7 @@ function App() {
   const openStream = (currentBuildId) => {
     closeStream();
 
-    const eventSource = new EventSource(`/api/builds/${currentBuildId}/stream`);
+    const eventSource = new EventSource(`${API_BASE}/api/builds/${currentBuildId}/stream`);
     eventSourceRef.current = eventSource;
     setStreamStatus("streaming");
 
@@ -128,7 +133,7 @@ function App() {
     setIsLoading(true);
 
     try {
-      const response = await axios.post("/api/builds", {
+      const response = await axios.post(`${API_BASE}/api/builds`, {
         repo_url: url,
       });
 
