@@ -1,0 +1,27 @@
+# Secrets — NEVER commit
+.env
+backend/.env
+*.env
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Node
+node_modules/
+dist/
+frontend/node_modules/
+frontend/dist/
+
+# Repo clones / temp (keep the folder, ignore the runtime clones)
+backend/tmp/*
+!backend/tmp/.gitkeep
+tmp/*
+!tmp/.gitkeep
+
+# IDE / OS
+.vscode/
+.DS_Store
+Thumbs.db
