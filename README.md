@@ -2,6 +2,10 @@
 
 **Paste a GitHub URL → get a working, build-tested Dockerfile and a live preview.**
 
+🔗 **Live demo:** [dockerforge.onrender.com](https://dockerforge.onrender.com) · **API:** [dockerforge-backend.onrender.com](https://dockerforge-backend.onrender.com)
+
+> ⚠️ The hosted demo runs the **UI + API only** — the live build/preview feature needs a real Docker daemon, which Render doesn't provide, so submitting a repo will stop at the Docker stage. Run it on a **VPS** (or locally with Docker) for full functionality. See [Deployment](#️-deployment).
+
 DockerForge is an AI-powered containerization tool. Give it any public GitHub repository and it clones the code, analyzes the stack with an LLM, generates a Dockerfile (or a full `docker-compose` stack for multi-service repos), then **builds and runs it inside Docker to prove it actually works** — automatically fixing and retrying up to 3 times on failure. Every successful build is left running so you can open the app live in your browser.
 
 ---
